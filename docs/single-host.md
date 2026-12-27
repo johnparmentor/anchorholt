@@ -52,13 +52,14 @@ Use [Cosign](https://docs.sigstore.dev/cosign/verifying/verify/) for signer veri
 Under the host's deployment lock, read all active revisions and their enforced limits. Subtract OS, proxy, monitoring and recovery reserves from host capacity. Include pending reservations. Reject incomplete inventories, unknown limits and a candidate whose image differs from the verified reference. Check persistent storage, image layers and logs separately from scratch memory.
 
 ```sh
+set -eu
 umask 077
 test "$(jq -er .image "$CANDIDATE")" = "$IMAGE"
 python3 -ESBs preflight.py check-update "$SNAPSHOT" "$CANDIDATE" \
   --target "$TARGET" --generation "$GENERATION" > "$REPORT"
 ```
 
-Use private, immutable inputs and a fresh report path. Continue only on exit 0. Validate the [report](../schemas/report-v1.json) and match its target, generation and digests with the intended inputs. Recheck the live state before starting. Hold the lock or an equivalent reservation across the overlap. After a failure, reconcile actual containers before a retry.
+Use private, immutable inputs and a fresh report path. Run both snippets in the same fail-fast shell. Continue only on exit 0. Validate the [report](../schemas/report-v1.json) and match its target, generation and digests with the intended inputs. Recheck the live state before starting. Hold the lock or an equivalent reservation across the overlap. After a failure, reconcile actual containers before a retry.
 
 ### 3. Start and recover with existing service management
 

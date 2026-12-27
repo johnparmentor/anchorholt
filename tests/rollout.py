@@ -40,6 +40,7 @@ def cleanup(name):
     ids = docker("ps", "-aq", "--no-trunc", "--filter", f"label=anchorholt.test={name}",
                  "--filter", f"name=^/{name}$")
     if ids:
+        assert re.fullmatch(r"[0-9a-f]{64}", ids)
         docker("rm", "-f", ids)
 
 
@@ -63,13 +64,27 @@ def route(directory, endpoint):
     pending.replace(directory / "live")
 
 
-def probe(endpoint, revision):
-    response = subprocess.check_output(
+def request(endpoint):
+    return subprocess.check_output(
         ["curl", "-q", "--silent", "--noproxy", "*", "--max-time", "2", "--unix-socket",
          endpoint / "http.sock", "--write-out", "%{http_code}", "http://localhost/ready"],
         text=True, timeout=5)
-    expected = "503" if revision == "unavailable" else "200"
-    assert response == f"{revision}\n{expected}", response
+
+
+def probe(endpoint, revision):
+    response = request(endpoint)
+    assert response == f"{revision}\n200", response
+
+
+def wait_for_fault(endpoint):
+    # The process can still answer normally between signal delivery and handling.
+    for _ in range(20):
+        response = request(endpoint)
+        if response == "unavailable\n503":
+            return
+        assert response == "site-v2\n200", response
+        time.sleep(0.1)
+    raise RuntimeError("site-v2 did not return the expected 503")
 
 
 def wait_for(endpoint, revision):
@@ -152,7 +167,7 @@ def rehearse(context, arch):
                 probe(api_path, "api")
                 print("384 MiB: overlap passed, site-v2 serving")
                 docker("kill", "--signal=USR1", new)
-                wait_for(live, "unavailable")
+                wait_for_fault(live)
                 probe(api_path, "api")
                 (v1 / "http.sock").unlink(missing_ok=True)
                 docker("start", old)

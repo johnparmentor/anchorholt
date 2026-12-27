@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "SPDX-License-Identifier: Apache-2.0",
   "title": "Anchorholt preflight report v1",
-  "description": "A JSON report from check-update. Input digests identify the exact bytes evaluated; they do not authenticate the report or authorize deployment. This schema validates shape, not resource arithmetic or freshness.",
+  "description": "A JSON report from check-update. Input digests identify the exact bytes evaluated; they do not authenticate the report or authorize deployment. Check arithmetic and inventory freshness separately.",
   "type": "object",
   "required": ["schemaVersion"],
   "properties": {
