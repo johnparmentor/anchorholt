@@ -6,7 +6,7 @@ Treat every workload declaration as untrusted. The validator runs offline. Its o
 
 - Public contributions use synthetic examples. Never submit real credentials, host addresses, private keys, machine logs or deployment inventories.
 - Public CI runs unit tests on hosted machines. It has no deployment job, signing key or route configured to a private host.
-- A future host agent must independently enforce isolation, resource limits, private administration and explicit routing. Changes to images and persistent data need separate recovery plans.
+- The operator and runtime must enforce isolation, resource limits, private administration and explicit routing. Never run an untrusted checkout against a private inventory. A supplied generation detects a mismatch within the snapshot only. It cannot prove freshness or detect omitted workloads. Changes to images and persistent data need separate recovery plans.
 
 ## Reporting
 
