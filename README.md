@@ -39,6 +39,28 @@ Use one UTF-8 JSON document of at most 4,096 bytes. All fields are required. Dup
 
 These provisional limits apply to each workload. The [security model](SECURITY.md) describes additional checks needed before running an image.
 
+## Plan an independent update
+
+Run the following in Python from the project root. It simulates a website update while an API stays online. The example host budget already excludes resources reserved for the operating system.
+
+```python
+from pathlib import Path
+from contract import Resources
+from planner import Active, plan_update
+
+site = Path("examples/site.json").read_bytes()
+api = site.replace(b"demo-site", b"demo-api").replace(b"/demo/site@", b"/demo/api@")
+candidate = site.replace(b"abcd" * 16, b"1234" * 16)
+current = (Active(site, 7), Active(api, 3))
+plan = plan_update(current, candidate, target="demo-site", expected_generation=7,
+                   capacity=Resources(cpu_millis=1000, memory_mib=512, pids=64, scratch_mib=64))
+print(plan.after.generation, plan.peak_usage.memory_mib, plan.steady_usage.memory_mib)
+```
+
+Expected output is `8 384 256`. During the update the old site, new site and API each reserve 128 MiB. A 300 MiB budget would fit the final pair but fail the overlap check. The planner rejects stale target generations and leaves its inputs unchanged.
+
+The snapshot hash covers current declarations, generations and capacity. It does not authenticate the proposal. An executor must separately verify the proposed image, recheck the live snapshot and reserve capacity atomically. The prior image is a rollback candidate only.
+
 ## Road to 1.0
 
 1. Verify image provenance, architecture and total host capacity.
