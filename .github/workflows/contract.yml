@@ -12,7 +12,6 @@ permissions:
 
 jobs:
   validate:
-    if: ${{ false }} # Temporary skipped-job qualification
     outputs:
       amd64: ${{ steps.receipt.outputs.amd64 }}
       arm64: ${{ steps.receipt.outputs.arm64 }}
