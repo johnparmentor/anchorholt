@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "demo-site",
+  "image": "registry.example.org/demo/site@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+  "resources": {
+    "cpuMillis": 250,
+    "memoryMiB": 128,
+    "pids": 16,
+    "scratchMiB": 16
+  }
+}
