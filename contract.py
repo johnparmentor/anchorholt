@@ -48,14 +48,23 @@ def _object(pairs):
     return result
 
 
+def _not_integer(_token):
+    raise ManifestError("non-integer JSON number")
+
+
 def _integer(token):
-    if len(token) > 4:
+    if len(token) > 19:
         raise ManifestError("integer out of range")
     return int(token)
 
 
-def _not_integer(_token):
-    raise ManifestError("non-integer JSON number")
+def decode_document(raw: bytes):
+    """Decode bounded UTF-8 input with unique keys and integer-only numbers."""
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_int=_integer,
+                         parse_float=_not_integer, parse_constant=_not_integer)
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise ManifestError("invalid UTF-8 JSON") from None
 
 
 def _image(value):
@@ -76,11 +85,7 @@ def validate(raw: bytes) -> Workload:
     """
     if type(raw) is not bytes or not 0 < len(raw) <= MAX_MANIFEST_BYTES:
         raise ManifestError("manifest byte limit")
-    try:
-        doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_int=_integer,
-                         parse_float=_not_integer, parse_constant=_not_integer)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-        raise ManifestError("invalid UTF-8 JSON") from None
+    doc = decode_document(raw)
     if type(doc) is not dict or doc.keys() != {"schemaVersion", "name", "image", "resources"}:
         raise ManifestError("manifest fields")
     if type(doc["schemaVersion"]) is not int or doc["schemaVersion"] != 1:

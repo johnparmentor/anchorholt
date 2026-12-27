@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "capacity": {
+    "cpuMillis": 1000,
+    "memoryMiB": 512,
+    "pids": 64,
+    "scratchMiB": 64
+  },
+  "current": [
+    {
+      "generation": 7,
+      "manifest": {
+        "schemaVersion": 1,
+        "name": "demo-site",
+        "image": "registry.example.org/demo/site@sha256:abcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcdabcd",
+        "resources": {
+          "cpuMillis": 250,
+          "memoryMiB": 128,
+          "pids": 16,
+          "scratchMiB": 16
+        }
+      }
+    },
+    {
+      "generation": 3,
+      "manifest": {
+        "schemaVersion": 1,
+        "name": "demo-api",
+        "image": "registry.example.org/demo/api@sha256:ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01ef01",
+        "resources": {
+          "cpuMillis": 250,
+          "memoryMiB": 128,
+          "pids": 16,
+          "scratchMiB": 16
+        }
+      }
+    }
+  ]
+}

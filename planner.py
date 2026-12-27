@@ -17,6 +17,18 @@ class PlanError(ValueError):
     """The supplied snapshot or replacement cannot produce a plan."""
 
 
+class Refusal(PlanError):
+    """Valid inputs, but the requested transition cannot proceed."""
+
+
+class OverBudget(Refusal):
+    def __init__(self, field, current, peak, steady):
+        super().__init__("overlap exceeds host capacity: " + field)
+        self.current = current
+        self.peak = peak
+        self.steady = steady
+
+
 @dataclass(frozen=True, slots=True)
 class Active:
     manifest: bytes
@@ -98,24 +110,24 @@ def plan_update(current: tuple[Active, ...], proposed: bytes, *, target: str,
 
     replacement = _manifest(proposed, "proposed")
     if replacement.name != target:
-        raise PlanError("proposed workload does not match target")
+        raise Refusal("proposed workload does not match target")
     before = revisions.get(target)
     if before is None:
-        raise PlanError("target workload is not current")
+        raise Refusal("target workload is not current")
     if before.generation != expected_generation:
-        raise PlanError("stale target generation")
+        raise Refusal("stale target generation")
     if before.generation == MAX_COUNTER:
-        raise PlanError("target generation exhausted")
+        raise Refusal("target generation exhausted")
     if replacement == before.workload:
-        raise PlanError("replacement does not change the workload")
+        raise Refusal("replacement does not change the workload")
 
     new_limits = _values(replacement.resources)
     old_limits = _values(before.workload.resources)
     peak = tuple(a + b for a, b in zip(totals, new_limits))
+    steady = contract.Resources(*(used - old for used, old in zip(peak, old_limits)))
     for field, used, limit in zip(_RESOURCE_FIELDS, peak, _values(capacity)):
         if used > limit:
-            raise PlanError("overlap exceeds host capacity: " + field)
-    steady = contract.Resources(*(used - old for used, old in zip(peak, old_limits)))
+            raise OverBudget(field, contract.Resources(*totals), contract.Resources(*peak), steady)
     return UpdatePlan(before, Revision(replacement, before.generation + 1), capacity,
                       contract.Resources(*totals), contract.Resources(*peak), steady,
                       _snapshot_pin(revisions, capacity))
