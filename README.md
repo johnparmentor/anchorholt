@@ -61,6 +61,12 @@ Expected output is `8 384 256`. During the update the old site, new site and API
 
 The snapshot hash covers current declarations, generations and capacity. It does not authenticate the proposal. An executor must separately verify the proposed image, recheck the live snapshot and reserve capacity atomically. The prior image is a rollback candidate only.
 
+## Hosted container check
+
+The two Linux CI jobs each build a tiny HTTP fixture using the runner's Go standard library and a scratch image. The probe runs inside the same container on loopback. The container runs as an unprivileged user with a read-only root, no external network, no Linux capabilities and explicit CPU, memory and task limits.
+
+To reproduce on a disposable Linux machine with Go and Docker, run `bash tests/smoke.sh`. The test uses the local Docker daemon and leaves the image in its build cache. It does not publish images or attest their provenance. The fixture is test data for the platform. Applications ship independently.
+
 ## Road to 1.0
 
 1. Verify image provenance, architecture and total host capacity.
