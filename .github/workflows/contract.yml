@@ -29,3 +29,5 @@ jobs:
           python3 --version
       - name: Test workload admission
         run: python3 -ISB -m unittest discover -v
+      - name: Build and probe a native container
+        run: bash tests/smoke.sh
