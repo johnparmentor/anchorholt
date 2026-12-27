@@ -36,6 +36,18 @@ The snapshot is one UTF-8 JSON object of at most 1 MiB. Supply `schemaVersion` 1
 
 For a capacity decision, `peak` equals `current` plus the full candidate. `steady` subtracts the old workload from that peak. This conservative model assumes one overlapping replacement. An incomplete or stale inventory can give a false fit. Keep real inventory and reports private. An executor must recheck live state and reserve resources atomically.
 
+## Match a report to a build
+
+A `fits` or `refused` report includes `target`, `expectedGeneration`, `snapshotSha256` and `candidateSha256`. The two digests cover the exact bytes read from the host snapshot and proposed manifest. Even a line-ending change produces a different digest. The candidate digest identifies the manifest file. Its `image` field separately identifies the container image.
+
+On Linux, compare the report values with the files you intend to use.
+
+```sh
+sha256sum examples/host.json examples/site-next.json
+```
+
+Both hosted CI jobs cross-check the synthetic example with `sha256sum` and `jq`. For a private deployment, keep the report with the trusted job that produced it. Recheck the target, generation, files and live capacity before acting. Anyone able to replace both a report and its inputs can recompute the hashes. Use the digests for traceability and check deployment authority separately.
+
 ## Where it belongs
 
 Anchorholt owns a versioned workload contract, rollout arithmetic and explanations. It never pulls, signs, starts or stops a container. Each application keeps its source, CI and release history in its own repository.

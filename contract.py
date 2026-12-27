@@ -67,6 +67,10 @@ def decode_document(raw: bytes):
         raise ManifestError("invalid UTF-8 JSON") from None
 
 
+def valid_name(name):
+    return type(name) is str and 1 <= len(name) <= 63 and bool(_NAME.fullmatch(name))
+
+
 def _image(value):
     if type(value) is not str or len(value) > 255 or value.count("@") != 1:
         return False
@@ -91,7 +95,7 @@ def validate(raw: bytes) -> Workload:
     if type(doc["schemaVersion"]) is not int or doc["schemaVersion"] != 1:
         raise ManifestError("unsupported schema version")
     name = doc["name"]
-    if type(name) is not str or not 1 <= len(name) <= 63 or not _NAME.fullmatch(name):
+    if not valid_name(name):
         raise ManifestError("invalid workload name")
     if not _image(doc["image"]):
         raise ManifestError("image requires a digest-pinned registry reference")
