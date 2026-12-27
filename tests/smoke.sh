@@ -9,6 +9,11 @@ case "$(uname -m)" in
 esac
 export GOTOOLCHAIN=local GOPROXY=off GOWORK=off CGO_ENABLED=0 GO111MODULE=off
 test "$(go env GOARCH)" = "$arch"
+# Use only the local default Unix socket and its built-in builder.
+unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDKIT_HOST
+export DOCKER_HOST=unix:///var/run/docker.sock BUILDX_BUILDER=default
+test -S /var/run/docker.sock
+test "$(docker info --format '{{.CgroupVersion}}')" = 2
 go version
 docker version --format '{{.Server.Version}}'
 docker buildx version

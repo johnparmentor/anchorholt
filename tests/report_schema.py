@@ -18,9 +18,11 @@ class SchemaTests(unittest.TestCase):
         Draft202012Validator.check_schema(schema)
         cls.validator = Draft202012Validator(schema)
 
-    def response(self, code, *, budget=512, generation=7, target="demo-site", invalid=False):
+    def response(self, code, *, budget=512, generation=7, target="demo-site", invalid=False, change=None):
         doc = json.loads(Path("examples/host.json").read_bytes())
         doc["capacity"]["memoryMiB"] = budget
+        if change:
+            change(doc["current"][0])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "host.json"
             path.write_text("{" if invalid else json.dumps(doc))
@@ -53,6 +55,12 @@ class SchemaTests(unittest.TestCase):
         report = self.response(1, generation=6)
         self.response(1, target="demo-api")
         self.assertFalse(self.validator.is_valid(report | {"nextGeneration": 8}))
+        self.assertFalse(self.validator.is_valid(report | {"shortfall": {"pids": 1}}))
+        maximum = (1 << 63) - 1
+        self.response(1, generation=maximum, change=lambda e: e.update(generation=maximum))
+        self.response(1, change=lambda e: e["manifest"].update(name="other-site"))
+        same = json.loads(Path("examples/site-next.json").read_bytes())
+        self.response(1, change=lambda e: e.update(manifest=same))
 
     def test_invalid(self):
         report = self.response(2, invalid=True)

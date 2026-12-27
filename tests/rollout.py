@@ -3,9 +3,11 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import hashlib
 import json
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -33,33 +35,57 @@ def build(context, arch, revision, directory):
     return config, f"registry.example.org/demo/{revision}@{digest}"
 
 
-def start(stack, image):
-    cid = docker("run", "--pull=never", "-d", "--network=none", "--read-only",
-                 "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                 "--cpus=0.25", "--memory=128m", "--pids-limit=16",
-                 "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m", image)
-    stack.callback(docker, "rm", "-f", cid)
-    return cid
+def cleanup(name):
+    # Only a container with our random run label and matching name can be removed.
+    ids = docker("ps", "-aq", "--no-trunc", "--filter", f"label=anchorholt.test={name}",
+                 "--filter", f"name=^/{name}$")
+    if ids:
+        docker("rm", "-f", ids)
 
 
-def probe(cid, revision):
-    docker("exec", cid, "/service", "probe", revision, timeout=5)
+def start(stack, image, endpoint):
+    # Each fixture sees only its own empty directory inside a private temp root.
+    endpoint.mkdir()
+    endpoint.chmod(0o733)
+    name = "anchorholt-" + secrets.token_hex(16)
+    stack.callback(cleanup, name)
+    return docker("run", "--pull=never", "-d", "--network=none", "--read-only",
+                  "--name", name, "--label", f"anchorholt.test={name}",
+                  "--mount", f"type=bind,src={endpoint},dst=/endpoint",
+                  "--cap-drop=ALL", "--security-opt=no-new-privileges",
+                  "--cpus=0.25", "--memory=128m", "--pids-limit=16",
+                  "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m", image)
 
 
-def wait_for(cid, revision):
+def route(directory, endpoint):
+    pending = directory / "pending"
+    pending.symlink_to(endpoint.name)
+    pending.replace(directory / "live")
+
+
+def probe(endpoint, revision):
+    response = subprocess.check_output(
+        ["curl", "-q", "--silent", "--noproxy", "*", "--max-time", "2", "--unix-socket",
+         endpoint / "http.sock", "--write-out", "%{http_code}", "http://localhost/ready"],
+        text=True, timeout=5)
+    expected = "503" if revision == "unavailable" else "200"
+    assert response == f"{revision}\n{expected}", response
+
+
+def wait_for(endpoint, revision):
     for _ in range(10):
         try:
-            probe(cid, revision)
+            probe(endpoint, revision)
             return
         except subprocess.CalledProcessError:
             time.sleep(0.25)
     raise RuntimeError(f"service never reported {revision}")
 
 
-def monitor(cid, done):
+def monitor(endpoint, done):
     count = 0
     while not done.is_set():
-        probe(cid, "api")
+        probe(endpoint, "api")
         count += 1
         done.wait(0.2)
     return count
@@ -75,6 +101,9 @@ def preflight(directory, host, candidate, expected):
     report = json.loads(result.stdout)
     assert result.returncode == expected, report
     assert report["peak"]["memoryMiB"] == 384 and report["steady"]["memoryMiB"] == 256
+    assert report["target"] == "demo-site" and report["expectedGeneration"] == 7
+    for key, path in (("snapshotSha256", snapshot), ("candidateSha256", proposed)):
+        assert report[key] == hashlib.sha256(path.read_bytes()).hexdigest()
     if expected:
         assert report["status"] == "refused" and report["shortfall"] == {"memoryMiB": 84}
     else:
@@ -93,34 +122,46 @@ def rehearse(context, arch):
             assert manifest["resources"] == dict(cpuMillis=250, memoryMiB=128, pids=16, scratchMiB=16)
         assert len(set(images.values())) == 3
 
-        api = start(stack, images["api"])
-        old = start(stack, images["site-v1"])
-        wait_for(api, "api")
-        wait_for(old, "site-v1")
+        api_path, v1, v2, live = (directory / n for n in ("api", "v1", "v2", "live"))
+        api = start(stack, images["api"], api_path)
+        old = start(stack, images["site-v1"], v1)
+        wait_for(api_path, "api")
+        wait_for(v1, "site-v1")
+        route(directory, v1)
+        probe(live, "site-v1")
         started = docker("inspect", "--format={{.State.StartedAt}}", api)
         done = Event()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            watcher = pool.submit(monitor, api, done)
+            watcher = pool.submit(monitor, api_path, done)
             try:
                 host["capacity"]["memoryMiB"] = 300
                 preflight(directory, host, candidate, 1)
-                probe(old, "site-v1")
+                probe(live, "site-v1")
+                probe(api_path, "api")
                 print("300 MiB: refused before replacement, 84 MiB short")
                 host["capacity"]["memoryMiB"] = 384
                 preflight(directory, host, candidate, 0)
-                new = start(stack, images["site-v2"])
-                wait_for(new, "site-v2")
-                probe(old, "site-v1")
+                new = start(stack, images["site-v2"], v2)
+                wait_for(v2, "site-v2")
+                probe(live, "site-v1")
+                probe(api_path, "api")
+                route(directory, v2)
+                probe(live, "site-v2")
                 docker("stop", "-t", "1", old)
-                probe(new, "site-v2")
-                probe(api, "api")
+                probe(live, "site-v2")
+                probe(api_path, "api")
                 print("384 MiB: overlap passed, site-v2 serving")
                 docker("kill", "--signal=USR1", new)
-                wait_for(new, "unavailable")
-                docker("stop", "-t", "1", new)
+                wait_for(live, "unavailable")
+                probe(api_path, "api")
+                (v1 / "http.sock").unlink(missing_ok=True)
                 docker("start", old)
-                wait_for(old, "site-v1")
-                probe(api, "api")
+                wait_for(v1, "site-v1")
+                route(directory, v1)
+                probe(live, "site-v1")
+                docker("stop", "-t", "1", new)
+                probe(live, "site-v1")
+                probe(api_path, "api")
                 print("Observed HTTP 503 from site-v2 and restored site-v1")
             finally:
                 done.set()
