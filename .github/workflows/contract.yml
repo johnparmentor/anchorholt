@@ -44,6 +44,21 @@ jobs:
              and .snapshotSha256 == $snapshot and .candidateSha256 == $candidate
              and .peak.memoryMiB == 384' "$report"
           jq -c . "$report"
+      - name: Compare the portable CLI with the checkout
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/anchorholt.pyz"
+          git archive --format=zip -0 -o "$app" HEAD -- __main__.py preflight.py contract.py planner.py schemas/report-v1.json LICENSE
+          cp examples/{host,site-next}.json "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          args=(check-update host.json site-next.json --target demo-site --generation)
+          python3 -ISB "$app" "${args[@]}" 7 > packaged.json
+          cmp example-report.json packaged.json
+          for pair in 6:1 0:2; do
+            code=0
+            python3 -ISB "$app" "${args[@]}" "${pair%:*}" > result.json || code=$?
+            test "$code" = "${pair#*:}"
+          done
       - name: Check the v1 report schema and invalid examples
         run: /usr/bin/python3 -IB tests/report_schema.py -v
       - name: Rehearse refusal, update and HTTP failure recovery
