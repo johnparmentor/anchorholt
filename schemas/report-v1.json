@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "Anchorholt preflight report v1",
+  "description": "A JSON report from check-update. Input digests identify the exact bytes evaluated; they do not authenticate the report or authorize deployment. This schema validates shape, not resource arithmetic or freshness.",
+  "type": "object",
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 }
+  },
+  "oneOf": [
+    {
+      "title": "Fits the supplied inventory and budget",
+      "allOf": [
+        { "$ref": "#/$defs/inputBinding" },
+        { "$ref": "#/$defs/accounting" }
+      ],
+      "required": ["status", "nextGeneration"],
+      "properties": {
+        "status": { "const": "fits" },
+        "nextGeneration": { "$ref": "#/$defs/positiveInt64", "minimum": 2 },
+        "shortfall": { "maxProperties": 0 }
+      }
+    },
+    {
+      "title": "Refused due to overlap capacity",
+      "allOf": [
+        { "$ref": "#/$defs/inputBinding" },
+        { "$ref": "#/$defs/accounting" }
+      ],
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "const": "refused" },
+        "reason": { "const": "overlap exceeds capacity" },
+        "shortfall": { "minProperties": 1 }
+      }
+    },
+    {
+      "title": "Refused before capacity accounting",
+      "$ref": "#/$defs/inputBinding",
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "const": "refused" },
+        "reason": {
+          "enum": [
+            "proposed workload does not match target",
+            "target workload is not current",
+            "stale target generation",
+            "target generation exhausted",
+            "replacement does not change the workload"
+          ]
+        }
+      }
+    },
+    {
+      "title": "Invalid input",
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "const": "invalid" },
+        "reason": { "const": "check snapshot, candidate and generation" }
+      }
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "positiveInt64": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9223372036854775807
+    },
+    "inputBinding": {
+      "required": ["snapshotSha256", "candidateSha256", "target", "expectedGeneration"],
+      "properties": {
+        "snapshotSha256": { "$ref": "#/$defs/sha256" },
+        "candidateSha256": { "$ref": "#/$defs/sha256" },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 63,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])"
+        },
+        "expectedGeneration": { "$ref": "#/$defs/positiveInt64" }
+      }
+    },
+    "resourceObject": {
+      "type": "object",
+      "required": ["cpuMillis", "memoryMiB", "pids", "scratchMiB"],
+      "properties": {
+        "cpuMillis": { "$ref": "#/$defs/positiveInt64" },
+        "memoryMiB": { "$ref": "#/$defs/positiveInt64" },
+        "pids": { "$ref": "#/$defs/positiveInt64" },
+        "scratchMiB": { "$ref": "#/$defs/positiveInt64" }
+      },
+      "additionalProperties": false
+    },
+    "shortfall": {
+      "type": "object",
+      "properties": {
+        "cpuMillis": { "$ref": "#/$defs/positiveInt64" },
+        "memoryMiB": { "$ref": "#/$defs/positiveInt64" },
+        "pids": { "$ref": "#/$defs/positiveInt64" },
+        "scratchMiB": { "$ref": "#/$defs/positiveInt64" }
+      },
+      "additionalProperties": false
+    },
+    "accounting": {
+      "required": ["capacity", "current", "peak", "steady", "shortfall"],
+      "properties": {
+        "capacity": { "$ref": "#/$defs/resourceObject" },
+        "current": { "$ref": "#/$defs/resourceObject" },
+        "peak": { "$ref": "#/$defs/resourceObject" },
+        "steady": { "$ref": "#/$defs/resourceObject" },
+        "shortfall": { "$ref": "#/$defs/shortfall" }
+      }
+    }
+  }
+}
