@@ -44,7 +44,9 @@ jobs:
              and .snapshotSha256 == $snapshot and .candidateSha256 == $candidate
              and .peak.memoryMiB == 384' "$report"
           jq -c . "$report"
-      - name: Build and probe a native container
+      - name: Check the v1 report schema and invalid examples
+        run: /usr/bin/python3 -IB tests/report_schema.py -v
+      - name: Rehearse refusal, update and HTTP failure recovery
         run: bash tests/smoke.sh
 
       - name: Confirm native architecture after all checks

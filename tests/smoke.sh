@@ -7,28 +7,21 @@ case "$(uname -m)" in
   aarch64) arch=arm64 ;;
   *) exit 1 ;;
 esac
+export GOTOOLCHAIN=local GOPROXY=off GOWORK=off CGO_ENABLED=0 GO111MODULE=off
 test "$(go env GOARCH)" = "$arch"
+# Use only the local default Unix socket and its built-in builder.
+unset DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDKIT_HOST
+export DOCKER_HOST=unix:///var/run/docker.sock BUILDX_BUILDER=default
+test -S /var/run/docker.sock
+test "$(docker info --format '{{.CgroupVersion}}')" = 2
 go version
 docker version --format '{{.Server.Version}}'
+docker buildx version
 df -B1 .
-cid=
 work=$(mktemp -d)
-trap 'if [[ -n ${cid:-} ]]; then docker rm -f "$cid" >/dev/null; fi; rm -f "$work/service" "$work/Dockerfile"; rmdir "$work"' EXIT
-export GOTOOLCHAIN=local GOPROXY=off GOWORK=off CGO_ENABLED=0 GO111MODULE=off
+trap 'rm -f "$work/service" "$work/Dockerfile"; rmdir "$work"' EXIT
 test -z "$(gofmt -l tests/fixture/main.go)"
 go build -trimpath -buildvcs=false -o "$work/service" tests/fixture/main.go
 cp tests/fixture/Dockerfile "$work/"
-image=$(docker build --network=none --quiet "$work")
-test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$arch"
-docker image inspect --format 'Image {{.Id}} {{.Architecture}} {{.Size}} bytes' "$image"
+python3 -ISB tests/rollout.py "$work" "$arch"
 df -B1 .
-cid=$(docker run -d --network none --read-only --cap-drop ALL \
-  --security-opt no-new-privileges --memory 128m --cpus 0.5 --pids-limit 32 "$image")
-for attempt in {1..10}; do
-  if docker exec "$cid" /service probe; then
-    echo "Native $arch HTTP smoke passed"
-    exit 0
-  fi
-  sleep 1
-done
-exit 1

@@ -24,7 +24,7 @@ Even though the final state fits, Anchorholt refuses the update before any servi
 
 ## Use in a pipeline
 
-Read the exit code before continuing. A valid invocation prints one JSON document on stdout with `schemaVersion` 1. Command syntax errors use stderr.
+Read the exit code before continuing. Validate report shape with the [v1 JSON Schema](schemas/report-v1.json). The schema cannot verify the calculation or the authenticity of a report. A valid invocation prints one JSON document on stdout with `schemaVersion` 1. Command syntax errors use stderr.
 
 | Exit | Status | Meaning |
 | --- | --- | --- |
@@ -84,11 +84,11 @@ python -ISB -m unittest discover -v
 python -ISB contract.py examples/site.json
 ```
 
-## Hosted container check
+## Reproduce an update and recovery
 
-The two Linux CI jobs each build a tiny HTTP fixture using the runner's Go standard library and a scratch image. The probe runs inside the same container on loopback. The container runs as an unprivileged user with a read-only root, no external network, no Linux capabilities and explicit CPU, memory and task limits.
+[Run the single-host rehearsal](docs/single-host.md) on a disposable Linux machine. GitHub Actions exercises it on native x64 and ARM64 runners. It builds three local images, checks a refused update, routes a client to the replacement and deliberately triggers HTTP 503. It then restores the old revision while checking a neighboring API.
 
-To reproduce on a disposable Linux machine with Go and Docker, run `bash tests/smoke.sh`. The test uses the local Docker daemon and leaves the image in its build cache. It does not publish images or attest their provenance. The fixture is test data for the platform. Applications ship independently.
+The test uses Docker Buildx, cgroup v2, curl and private Unix sockets. It publishes no ports or images. Anchorholt itself remains an offline decision tool. The [operator guide](docs/single-host.md#integrate-a-private-linux-host) covers verification, scanning and service management with existing tools.
 
 ## 1.0 acceptance goals
 
