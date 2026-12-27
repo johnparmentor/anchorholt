@@ -32,6 +32,18 @@ jobs:
           python3 --version
       - name: Test workload admission
         run: python3 -ISB -m unittest discover -v
+      - name: Cross-check the synthetic report with sha256sum
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/example-report.json"
+          python3 -ESBs preflight.py check-update examples/host.json examples/site-next.json \
+            --target demo-site --generation 7 > "$report"
+          jq -e --arg snapshot "$(sha256sum examples/host.json | cut -d' ' -f1)" \
+                --arg candidate "$(sha256sum examples/site-next.json | cut -d' ' -f1)" \
+            '.status == "fits" and .target == "demo-site" and .expectedGeneration == 7
+             and .snapshotSha256 == $snapshot and .candidateSha256 == $candidate
+             and .peak.memoryMiB == 384' "$report"
+          jq -c . "$report"
       - name: Build and probe a native container
         run: bash tests/smoke.sh
 

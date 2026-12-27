@@ -2,10 +2,11 @@
 """Offline single-host update check. No image or runtime access."""
 
 import argparse
+import hashlib
 import json
 import re
 
-from contract import MAX_MANIFEST_BYTES, Resources, decode_document
+from contract import MAX_MANIFEST_BYTES, Resources, decode_document, valid_name
 from planner import Active, MAX_WORKLOADS, OverBudget, Refusal, plan_update
 
 MAX_SNAPSHOT_BYTES = 1 << 20
@@ -25,8 +26,8 @@ def require_fields(obj, *keys):
         raise ValueError
 
 
-def load_snapshot(path):
-    doc = decode_document(read(path, MAX_SNAPSHOT_BYTES))
+def parse_snapshot(snapshot):
+    doc = decode_document(snapshot)
     require_fields(doc, "schemaVersion", "capacity", "current")
     if type(doc["schemaVersion"]) is not int or doc["schemaVersion"] != 1:
         raise ValueError
@@ -56,17 +57,23 @@ def report(capacity, current, peak, steady):
 def check(args):
     if not re.fullmatch(r"[1-9][0-9]{0,18}", args.generation):
         raise ValueError
-    current, capacity = load_snapshot(args.snapshot)
+    if not valid_name(args.target):
+        raise ValueError
+    snapshot = read(args.snapshot, MAX_SNAPSHOT_BYTES)
+    current, capacity = parse_snapshot(snapshot)
     candidate = read(args.candidate, MAX_MANIFEST_BYTES)
+    inputs = dict(snapshotSha256=hashlib.sha256(snapshot).hexdigest(),
+                  candidateSha256=hashlib.sha256(candidate).hexdigest(),
+                  target=args.target, expectedGeneration=int(args.generation))
     try:
         plan = plan_update(current, candidate, target=args.target,
                            expected_generation=int(args.generation), capacity=capacity)
     except OverBudget as exc:
-        return 1, dict(status="refused", reason="overlap exceeds capacity",
+        return 1, dict(**inputs, status="refused", reason="overlap exceeds capacity",
                        **report(capacity, exc.current, exc.peak, exc.steady))
     except Refusal as exc:
-        return 1, dict(status="refused", reason=str(exc))
-    return 0, dict(status="fits", nextGeneration=plan.after.generation,
+        return 1, dict(**inputs, status="refused", reason=str(exc))
+    return 0, dict(**inputs, status="fits", nextGeneration=plan.after.generation,
                    **report(capacity, plan.current_usage, plan.peak_usage, plan.steady_usage))
 
 
