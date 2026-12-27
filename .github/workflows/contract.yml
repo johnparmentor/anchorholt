@@ -12,6 +12,9 @@ permissions:
 
 jobs:
   validate:
+    outputs:
+      amd64: ${{ steps.receipt.outputs.amd64 }}
+      arm64: ${{ steps.receipt.outputs.arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -31,3 +34,29 @@ jobs:
         run: python3 -ISB -m unittest discover -v
       - name: Build and probe a native container
         run: bash tests/smoke.sh
+
+      - name: Confirm native architecture after all checks
+        id: receipt
+        run: |
+          case "${{ matrix.runner }}:$(uname -m)" in
+            ubuntu-24.04:x86_64) echo "amd64=$GITHUB_SHA" >> "$GITHUB_OUTPUT" ;;
+            ubuntu-24.04-arm:aarch64) echo "arm64=$GITHUB_SHA" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
+  require-both:
+    needs: validate
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Require two successful jobs for the exact tested revision
+        env:
+          RESULT: ${{ needs.validate.result }}
+          AMD64: ${{ needs.validate.outputs.amd64 }}
+          ARM64: ${{ needs.validate.outputs.arm64 }}
+        run: |
+          test "$RESULT" = success
+          test "$AMD64" = "$GITHUB_SHA"
+          test "$ARM64" = "$GITHUB_SHA"
