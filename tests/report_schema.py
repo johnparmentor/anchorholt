@@ -39,6 +39,36 @@ class SchemaTests(unittest.TestCase):
         self.assertFalse(self.validator.is_valid(report | {"unexpected": True}))
         return report
 
+    def test_comparison(self):
+        from jsonschema import RefResolver
+        path = Path("schemas/comparison-v1.json").resolve()
+        schema = json.loads(path.read_bytes())
+        Draft202012Validator.check_schema(schema)
+        resolver = RefResolver(path.as_uri(), schema, store={
+            path.with_name("report-v1.json").as_uri(): self.validator.schema})
+        validator = Draft202012Validator(schema, resolver=resolver)
+        for budget, generation, code in ((512, 7, 0), (300, 7, 1), (250, 7, 1), (512, 6, 1), (0, 7, 2)):
+            doc = json.loads(Path("examples/host.json").read_bytes())
+            doc["capacity"]["memoryMiB"] = budget
+            with tempfile.TemporaryDirectory() as directory:
+                host = Path(directory) / "host.json"
+                host.write_text(json.dumps(doc))
+                result = subprocess.run(
+                    [sys.executable, "-ESBs", "preflight.py", "compare-strategies", host,
+                     "examples/site-next.json", "--target", "demo-site", "--generation", str(generation)],
+                    capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, code, result.stderr)
+            report = json.loads(result.stdout)
+            validator.validate(report)
+            self.assertFalse(validator.is_valid(report | {"selected": "stopFirst"}))
+            self.assertFalse(validator.is_valid(report | {"stopFirst": None if report["stopFirst"] else {}}))
+            if code == 0:
+                impossible = report["stopFirst"] | {"status": "refused", "shortfall": {"pids": 1}}
+                self.assertFalse(validator.is_valid(report | {"stopFirst": impossible}))
+            if report["stopFirst"]:
+                unsafe = report["stopFirst"] | {"requiresInterruption": False}
+                self.assertFalse(validator.is_valid(report | {"stopFirst": unsafe}))
+
     def test_adapter_reports(self):
         for command in ("check-compose", "check-quadlet"):
             with self.subTest(command=command):

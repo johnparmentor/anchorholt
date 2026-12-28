@@ -22,6 +22,14 @@ The [host snapshot](examples/host.json) contains a site and an API. Each reserve
 
 Even though the final state fits, Anchorholt refuses the update before any service has to stop. The report includes `"shortfall":{"memoryMiB":84}`. Multiple shortages appear together.
 
+## Compare deployment strategies
+
+```sh
+python -ESBs preflight.py compare-strategies examples/host.json examples/site-next.json --target demo-site --generation 7 --table
+```
+
+At 300 MiB, stopping the old site first brings the peak down to 256 MiB and interrupts the site. The command still exits 1 because overlap needs 384 MiB. Omit `--table` for the [comparison report](schemas/comparison-v1.json). See [strategy comparisons](docs/strategies.md) for Compose, Quadlet and automation.
+
 ## Check a Docker Compose service
 
 Use a rendered service as the proposed replacement. The existing host snapshot supplies the current target, neighboring workloads and available capacity. Try the included example without installing Docker.
@@ -51,15 +59,15 @@ Run the same offline check on a Linux runner with Python 3.12+. The [consumer gu
 Build a single Python zip application from a trusted commit. From the repository root, run the following commands. The first reads only the six listed files from the committed revision. The second uses the same example as above.
 
 ```sh
-git archive --format=zip -0 -o anchorholt.pyz HEAD -- __main__.py preflight.py contract.py planner.py schemas/report-v1.json LICENSE
+git archive --format=zip -0 -o anchorholt.pyz HEAD -- __main__.py preflight.py contract.py planner.py schemas/report-v1.json schemas/comparison-v1.json LICENSE
 python -ISB anchorholt.pyz check-update examples/host.json examples/site-next.json --target demo-site --generation 7
 ```
 
-Copy just `anchorholt.pyz` to a machine with Python 3.12 or newer and supply your own private input paths there. The archive includes the license and report schema. CI compares its output with the source checkout and checks both failure exit codes. Keep private inputs outside version control.
+Copy just `anchorholt.pyz` to a machine with Python 3.12 or newer and supply your own private input paths there. The archive includes the license and both report schemas. CI compares its output with the source checkout and checks both failure exit codes. Keep private inputs outside version control.
 
 ## Use in a pipeline
 
-Read the exit code before continuing. Validate report shape with the [v1 JSON Schema](schemas/report-v1.json). The schema cannot verify the calculation or the authenticity of a report. A valid invocation prints one JSON document on stdout with `schemaVersion` 1. Command syntax errors use stderr.
+Read the exit code before continuing. For the three `check-*` commands, validate report shape with the [v1 JSON Schema](schemas/report-v1.json). The schema cannot verify the calculation or the authenticity of a report. A valid invocation prints one JSON document on stdout with `schemaVersion` 1. Command syntax errors use stderr.
 
 | Exit | Status | Meaning |
 | --- | --- | --- |

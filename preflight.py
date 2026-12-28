@@ -277,21 +277,70 @@ def check(args, reader=read):
                    **report(capacity, plan.current_usage, plan.peak_usage, plan.steady_usage))
 
 
+FORMATS = {"manifest": "check-update", "compose": "check-compose", "quadlet": "check-quadlet"}
+
+
+def compare_strategies(overlap, candidate_format):
+    """Compare the same validated inputs without changing the admission decision."""
+    stop = None
+    if "peak" in overlap:
+        # While stopped only neighbors remain, so neither endpoint can be skipped.
+        peak = {k: max(overlap["current"][k], overlap["steady"][k]) for k in FIELDS}
+        budget = overlap["capacity"]
+        deficit = {k: peak[k] - budget[k] for k in FIELDS if peak[k] > budget[k]}
+        stop = dict(status="refused" if deficit else "fits", requiresInterruption=True,
+                    peak=peak, shortfall=deficit,
+                    peakSavings={k: overlap["peak"][k] - peak[k] for k in FIELDS})
+    return dict(schemaVersion=1, kind="strategy-comparison", format=candidate_format,
+                overlap=overlap, stopFirst=stop)
+
+
+def print_table(comparison):
+    overlap, stop = comparison["overlap"], comparison["stopFirst"]
+    if stop is None:
+        print(f'Comparison unavailable ({overlap["status"]}): {overlap["reason"]}')
+        return
+    rows = [("Resource", "Budget", "Current", "Steady", "Overlap", "Short", "Stop-first", "Short", "Saved")]
+    for k in FIELDS:
+        rows.append((k, overlap["capacity"][k], overlap["current"][k], overlap["steady"][k],
+                     overlap["peak"][k], overlap["shortfall"].get(k, 0),
+                     stop["peak"][k], stop["shortfall"].get(k, 0), stop["peakSavings"][k]))
+    widths = [max(len(str(value)) for value in column) for column in zip(*rows)]
+    for row in rows:
+        print("  ".join(str(value).rjust(width) for value, width in zip(row, widths)))
+    print(f'Overlap (exit decision): {overlap["status"]}. '
+          f'Stop-first: {stop["status"]} (requires interruption).')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("command", choices=["check-update", *ADAPTERS])
+    parser.add_argument("command", choices=[*FORMATS.values(), "compare-strategies"])
     parser.add_argument("snapshot")
     parser.add_argument("candidate")
     parser.add_argument("--target", required=True)
     parser.add_argument("--generation", required=True)
+    parser.add_argument("--format", choices=FORMATS, help="comparison input format (default manifest)")
+    parser.add_argument("--table", action="store_true", help="print a comparison table instead of JSON")
     args = parser.parse_args()
+    compare = args.command == "compare-strategies"
+    if compare:
+        args.format = args.format or "manifest"
+        args.command = FORMATS[args.format]
+    elif args.format or args.table:
+        parser.error("--format and --table require compare-strategies")
     try:
         code, result = check(args)
     except (ValueError, OSError, RecursionError) as exc:
         if isinstance(exc, (ComposeError, QuadletError)):
             print(str(exc), file=sys.stderr)
         code, result = 2, dict(status="invalid", reason="check snapshot, candidate and generation")
-    print(json.dumps(dict(schemaVersion=1, **result), sort_keys=True, separators=(",", ":")))
+    result = dict(schemaVersion=1, **result)
+    if compare:
+        result = compare_strategies(result, args.format)
+    if args.table:
+        print_table(result)
+    else:
+        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
     return code
 
 
