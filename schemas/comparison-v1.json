@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "SPDX-License-Identifier: Apache-2.0",
+  "title": "Anchorholt deployment strategy comparison v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "format", "overlap", "stopFirst"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "strategy-comparison" },
+    "format": { "enum": ["manifest", "compose", "quadlet"] },
+    "overlap": { "$ref": "report-v1.json" },
+    "stopFirst": true
+  },
+  "if": { "properties": { "overlap": { "required": ["peak"] } } },
+  "then": { "properties": { "stopFirst": { "$ref": "#/$defs/alternative" } } },
+  "else": { "properties": { "stopFirst": { "type": "null" } } },
+  "allOf": [
+    {
+      "if": { "properties": { "overlap": { "properties": { "status": { "const": "fits" } } } } },
+      "then": { "properties": { "stopFirst": { "properties": { "status": { "const": "fits" } } } } }
+    }
+  ],
+  "$defs": {
+    "alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "requiresInterruption", "peak", "shortfall", "peakSavings"],
+      "properties": {
+        "status": { "enum": ["fits", "refused"] },
+        "requiresInterruption": { "const": true },
+        "peak": { "$ref": "report-v1.json#/$defs/resourceObject" },
+        "shortfall": { "$ref": "report-v1.json#/$defs/shortfall" },
+        "peakSavings": { "$ref": "report-v1.json#/$defs/resourceObject" }
+      },
+      "if": { "properties": { "status": { "const": "fits" } } },
+      "then": { "properties": { "shortfall": { "maxProperties": 0 } } },
+      "else": { "properties": { "shortfall": { "minProperties": 1 } } }
+    }
+  }
+}
