@@ -41,7 +41,7 @@ def workspace_read(name, limit):
 def evaluate():
     env = os.environ
     try:
-        if env.get("AH_COMPARE", "false") not in ("true", "false"):
+        if any(env.get(key, "false") not in ("true", "false") for key in ("AH_COMPARE", "AH_SUMMARY")):
             raise ValueError
         args = SimpleNamespace(command=preflight.FORMATS[env["AH_FORMAT"]], target=env["AH_TARGET"],
                                generation=env["AH_GENERATION"], snapshot=env["AH_SNAPSHOT"],
@@ -60,6 +60,25 @@ def write_report(directory, data, cleanup):
         return report.name
 
 
+def publish_summary(code, comparison):
+    """Only fixed strings may cross from the private report into the workflow UI."""
+    outcome = ("Fits", "Refused", "Invalid input")[code]
+    lines = ["### Anchorholt capacity check", "", f"**Overlap** — {outcome}"]
+    if comparison is not None:
+        stop = comparison["stopFirst"]
+        if stop is None:
+            lines.extend(["", "**Stop-first** — Unavailable"])
+        else:
+            outcome = "Fits" if stop["status"] == "fits" else "Refused"
+            lines.extend(["", f"**Stop-first** — {outcome} (requires interruption)"])
+    lines.extend(["", "Overlap determines the check result. No deployment was performed.", ""])
+    try:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+            stream.write("\n".join(lines) + "\n")
+    except (KeyError, OSError, ValueError):
+        print("::warning::Anchorholt could not write the optional summary.", file=sys.stderr)
+
+
 def main():
     if not sys.platform.startswith("linux") or sys.version_info < (3, 12):
         print("Anchorholt requires Linux and Python 3.12 or newer.", file=sys.stderr)
@@ -70,6 +89,7 @@ def main():
         raise ValueError
     overlap = dict(schemaVersion=1, **result)
     fmt = os.environ.get("AH_FORMAT")
+    comparison = None
     with ExitStack() as cleanup:
         path = write_report(directory, overlap, cleanup)
         outputs = f"report-path={path}\n"
@@ -82,6 +102,8 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write(outputs)
         cleanup.pop_all()
+    if os.environ.get("AH_SUMMARY") == "true":
+        publish_summary(code, comparison)
     print(f"Anchorholt: {result['status']} (exit {code}).")
     return code
 

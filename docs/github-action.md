@@ -45,10 +45,32 @@ jobs:
 | generation | Required positive decimal revision, quoted in YAML |
 | format | Optional. Choose manifest (default), compose or quadlet |
 | compare-strategies | Optional. Quote `'true'` to request a second report. Defaults to `'false'`. Other values are invalid. |
+| summary | Optional. Quote `'true'` to show outcomes in the workflow run. Defaults to `'false'`. Other values are invalid. |
 
 Both paths are relative to the root of the caller's workspace, even when the workflow has a default working directory. Use ordinary files with a single hard link. Absolute paths, parent traversal, symlinks and special files are rejected. The manifest limit is 4096 bytes. Snapshots, rendered Compose JSON and Quadlets are each limited to 1 MiB.
 
 For [Docker Compose](compose.md), set `format: compose` and provide the rendered single-service JSON. For [Podman Quadlet](quadlet.md), use `format: quadlet` and provide a literal .container file. Rendering a project can resolve secrets. Only render reviewed input in a trusted environment.
+
+## Show a status summary
+
+From v1.6.0, set `summary` under `with` on the capacity step. Both options default to off and work independently.
+
+```yaml
+          summary: 'true'
+          compare-strategies: 'true'
+```
+
+For the 300 MiB example the workflow summary shows
+
+> **Overlap** — Refused
+>
+> **Stop-first** — Fits (requires interruption)
+>
+> Overlap determines the check result. No deployment was performed.
+
+Anyone who can read the workflow run can see these outcomes. Leave summaries off if that disclosure is sensitive. The summary uses fixed phrases and omits paths, targets, hashes, resource values and error details. The private reports still contain diagnostic data. Without a comparison only overlap is shown. If a comparison has no accounting data, stop-first is unavailable.
+
+If the summary file cannot be written the Action warns and preserves the original decision. Use the step outcome and outputs for automation. Never parse the summary as an approval.
 
 ## Compare strategies
 

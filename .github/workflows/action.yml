@@ -39,6 +39,7 @@ jobs:
       - id: compose
         uses: ./tool
         with:
+          summary: 'true'
           compare-strategies: 'true'
           format: compose
           snapshot: inputs/host.json
@@ -48,6 +49,7 @@ jobs:
       - id: quadlet
         uses: ./tool
         with:
+          summary: 'true'
           compare-strategies: 'true'
           format: quadlet
           snapshot: inputs/host.json
@@ -58,6 +60,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          summary: 'true'
           compare-strategies: 'true'
           snapshot: inputs/small.json
           candidate: inputs/site-next.json
@@ -67,6 +70,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          summary: 'true'
           compare-strategies: 'true'
           snapshot: linked.json
           candidate: '$(touch unexpected)'
