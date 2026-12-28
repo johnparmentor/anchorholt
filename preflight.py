@@ -252,15 +252,15 @@ def quadlet_manifest(raw, target):
 ADAPTERS = {"check-compose": compose_manifest, "check-quadlet": quadlet_manifest}
 
 
-def check(args):
+def check(args, reader=read):
     if not re.fullmatch(r"[1-9][0-9]{0,18}", args.generation):
         raise ValueError
     if not valid_name(args.target):
         raise ValueError
-    snapshot = read(args.snapshot, MAX_SNAPSHOT_BYTES)
+    snapshot = reader(args.snapshot, MAX_SNAPSHOT_BYTES)
     current, capacity = parse_snapshot(snapshot)
     adapter = ADAPTERS.get(args.command)
-    candidate = read(args.candidate, MAX_SNAPSHOT_BYTES if adapter else MAX_MANIFEST_BYTES)
+    candidate = reader(args.candidate, MAX_SNAPSHOT_BYTES if adapter else MAX_MANIFEST_BYTES)
     proposed = adapter(candidate, args.target) if adapter else candidate
     inputs = dict(snapshotSha256=hashlib.sha256(snapshot).hexdigest(),
                   candidateSha256=hashlib.sha256(candidate).hexdigest(),

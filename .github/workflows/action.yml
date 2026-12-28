@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Action consumer
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: tool
+          persist-credentials: false
+      - name: Prepare synthetic caller
+        run: |
+          set -euo pipefail
+          cp -r tool/examples inputs
+          jq '.capacity.memoryMiB = 300' inputs/host.json > inputs/small.json
+          ln -s inputs/host.json linked.json
+          echo 'raise RuntimeError("caller import")' > preflight.py
+      - id: native
+        uses: ./tool
+        with:
+          snapshot: inputs/host.json
+          candidate: inputs/site-next.json
+          target: demo-site
+          generation: '7'
+      - id: compose
+        uses: ./tool
+        with:
+          format: compose
+          snapshot: inputs/host.json
+          candidate: inputs/compose.json
+          target: demo-site
+          generation: '7'
+      - id: quadlet
+        uses: ./tool
+        with:
+          format: quadlet
+          snapshot: inputs/host.json
+          candidate: inputs/demo-site.container
+          target: demo-site
+          generation: '7'
+      - id: refused
+        continue-on-error: true
+        uses: ./tool
+        with:
+          snapshot: inputs/small.json
+          candidate: inputs/site-next.json
+          target: demo-site
+          generation: '7'
+      - id: invalid
+        continue-on-error: true
+        uses: ./tool
+        with:
+          snapshot: linked.json
+          candidate: '$(touch unexpected)'
+          target: demo-site
+          generation: '7'
+      - name: Require the expected outcomes and private reports
+        env:
+          NATIVE: ${{ toJSON(steps.native) }}
+          COMPOSE: ${{ toJSON(steps.compose) }}
+          QUADLET: ${{ toJSON(steps.quadlet) }}
+          REFUSED: ${{ toJSON(steps.refused) }}
+          INVALID: ${{ toJSON(steps.invalid) }}
+        run: |
+          set -euo pipefail
+          test ! -e unexpected
+          for step in NATIVE COMPOSE QUADLET REFUSED INVALID; do
+            case "$step" in
+              REFUSED) code=1; status=refused; outcome=failure ;;
+              INVALID) code=2; status=invalid; outcome=failure ;;
+              *) code=0; status=fits; outcome=success ;;
+            esac
+            jq -e --arg outcome "$outcome" --arg code "$code" --arg status "$status" \
+              '.outcome == $outcome and .outputs.status == $status and .outputs["exit-code"] == $code' \
+              <<< "${!step}" >/dev/null
+            report=$(jq -er '.outputs["report-path"]' <<< "${!step}")
+            test "$(stat -c %a "$report")" = 600
+            jq -e --arg s "$status" '.schemaVersion == 1 and .status == $s' "$report" >/dev/null
+            if [[ "$step" == REFUSED ]]; then
+              jq -e '.shortfall == {"memoryMiB":84}' "$report" >/dev/null
+            fi
+          done
