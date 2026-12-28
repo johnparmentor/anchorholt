@@ -18,7 +18,7 @@ class SchemaTests(unittest.TestCase):
         Draft202012Validator.check_schema(schema)
         cls.validator = Draft202012Validator(schema)
 
-    def response(self, code, *, budget=512, generation=7, target="demo-site", invalid=False, change=None):
+    def response(self, code, *, budget=512, generation=7, target="demo-site", invalid=False, change=None, compose=False):
         doc = json.loads(Path("examples/host.json").read_bytes())
         doc["capacity"]["memoryMiB"] = budget
         if change:
@@ -26,15 +26,23 @@ class SchemaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "host.json"
             path.write_text("{" if invalid else json.dumps(doc))
+            command = "check-compose" if compose else "check-update"
+            candidate = "examples/compose.json" if compose else "examples/site-next.json"
             result = subprocess.run(
-                [sys.executable, "-ESBs", "preflight.py", "check-update", path,
-                 "examples/site-next.json", "--target", target, "--generation", str(generation)],
+                [sys.executable, "-ESBs", "preflight.py", command, path,
+                 candidate, "--target", target, "--generation", str(generation)],
                 capture_output=True, timeout=10)
         self.assertEqual(result.returncode, code, result.stderr)
         report = json.loads(result.stdout)
         self.validator.validate(report)
         self.assertFalse(self.validator.is_valid(report | {"unexpected": True}))
         return report
+
+    def test_compose_reports(self):
+        self.response(0, compose=True)
+        self.response(1, compose=True, budget=300)
+        self.response(1, compose=True, generation=6)
+        self.response(2, compose=True, target="wrong")
 
     def test_fit(self):
         report = self.response(0)

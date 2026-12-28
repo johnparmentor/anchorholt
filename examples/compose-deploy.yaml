@@ -1,0 +1,16 @@
+name: example
+services:
+  demo-site:
+    image: registry.example.org/demo/site@sha256:1234123412341234123412341234123412341234123412341234123412341234
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128m
+          pids: 16
+    volumes:
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 16m
