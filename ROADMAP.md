@@ -1,14 +1,12 @@
 # Anchorholt roadmap
 
-Anchorholt is in maintenance after 1.6. Its job is to explain whether one replacement fits on one host. The [release history](https://github.com/johnparmentor/anchorholt/releases) records shipped behavior.
+Anchorholt 1.6 evaluates whether one application can be replaced on a single host while preserving capacity for its neighbors.
 
-| Capability | First release |
-| --- | --- |
-| Manifest preflight and input-bound report | 1.0 |
-| Rendered Compose and Podman Quadlet adapters | 1.1 and 1.2 |
-| Reusable GitHub Action | 1.3 |
-| Overlap and stop-first comparison in the CLI and Action | 1.4 and 1.5 |
-| Optional status-only workflow summaries | 1.6 |
+## Supported workflow
+
+1. Supply a manifest or adapt rendered Compose or Podman Quadlet configuration. Include the host budget and neighboring workloads.
+2. Run the CLI or GitHub Action. Compare overlap and stop-first replacement against CPU, memory, task and scratch limits.
+3. Inspect the input-bound report privately. Use the optional status summary for workflow visibility.
 
 ## Maintenance priorities
 

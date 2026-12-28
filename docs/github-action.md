@@ -53,7 +53,7 @@ For [Docker Compose](compose.md), set `format: compose` and provide the rendered
 
 ## Show a status summary
 
-From v1.6.0, set `summary` under `with` on the capacity step. Both options default to off and work independently.
+Set `summary` under `with` on the capacity step. Both options default to off and work independently.
 
 ```yaml
           summary: 'true'
@@ -74,7 +74,7 @@ If the summary file cannot be written the Action warns and preserves the origina
 
 ## Compare strategies
 
-With v1.5.0 or later, add this input under `with` on the capacity step above.
+Add this input under `with` on the capacity step above.
 
 ```yaml
           compare-strategies: 'true'
