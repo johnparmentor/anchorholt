@@ -44,10 +44,40 @@ jobs:
 | target | Required existing workload name |
 | generation | Required positive decimal revision, quoted in YAML |
 | format | Optional. Choose manifest (default), compose or quadlet |
+| compare-strategies | Optional. Quote `'true'` to request a second report. Defaults to `'false'`. Other values are invalid. |
 
 Both paths are relative to the root of the caller's workspace, even when the workflow has a default working directory. Use ordinary files with a single hard link. Absolute paths, parent traversal, symlinks and special files are rejected. The manifest limit is 4096 bytes. Snapshots, rendered Compose JSON and Quadlets are each limited to 1 MiB.
 
 For [Docker Compose](compose.md), set `format: compose` and provide the rendered single-service JSON. For [Podman Quadlet](quadlet.md), use `format: quadlet` and provide a literal .container file. Rendering a project can resolve secrets. Only render reviewed input in a trusted environment.
+
+## Compare strategies
+
+With v1.5.0 or later, add this input under `with` on the capacity step above.
+
+```yaml
+          compare-strategies: 'true'
+```
+
+The `comparison-path` output points to an additional owner-only [comparison report](../schemas/comparison-v1.json) in runner temporary storage. Both files come from the same evaluation. The original report is also available as `.overlap` inside the comparison. The same privacy precautions apply to both files. The path is empty when disabled or when the format or comparison option is invalid.
+
+For example, add this diagnostic step immediately after the capacity step. It checks that the reports agree even when the capacity step fails, without printing the contents. The original failure still fails the job.
+
+```yaml
+      - name: Verify comparison against the original report
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ steps.capacity.outputs.report-path }}
+          COMPARISON: ${{ steps.capacity.outputs.comparison-path }}
+        run: |
+          set -euo pipefail
+          test -s "$REPORT"
+          test -s "$COMPARISON"
+          jq -e --slurpfile original "$REPORT" '
+            .kind == "strategy-comparison" and .overlap == $original[0]
+          ' "$COMPARISON" >/dev/null
+```
+
+With the [300 MiB example](strategies.md), the overlap step fails with exit 1 even though `.stopFirst.status` is `fits`. Stopping first interrupts the workload. A stale generation or invalid candidate yields `.stopFirst: null` because no resource comparison was possible. A requested report write failure fails the step. Never use the alternative to override a refusal.
 
 ## Outcomes
 
@@ -57,7 +87,7 @@ For [Docker Compose](compose.md), set `format: compose` and provide the rendered
 | refused | 1 | failure |
 | invalid | 2 | failure |
 
-A refusal includes insufficient capacity, a stale generation or a no-op. Invalid inputs include missing files, unsupported formats and malformed declarations. Infrastructure errors such as a missing runtime or an unwritable output file can fail without outputs. Treat missing outputs as a failure.
+A refusal includes insufficient capacity, a stale generation or a no-op. Invalid inputs include missing files, unsupported formats and malformed declarations. Infrastructure errors such as a missing runtime or an unwritable output file can fail without outputs. Treat missing outputs as a failure. A partial write can leave outputs on a failed step. Always check the original step outcome.
 
 The `report-path` output points to a unique, owner-only [v1 JSON report](../schemas/report-v1.json) in runner temporary storage for this job. The wrapper prints a fixed status line. GitHub may log input names and values, including file paths, target and generation. Never put secrets in those fields. Other steps running as the same user can read the report. Keep it out of logs, caches, summaries and artifacts. Do not run untrusted code in jobs that can see private snapshots or reports.
 

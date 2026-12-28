@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 EXAMPLES = ROOT / "examples"
@@ -34,7 +35,7 @@ class ActionTests(unittest.TestCase):
         output.write_text("")
         env = dict(os.environ, GITHUB_OUTPUT=str(output), RUNNER_TEMP=str(self.base),
                    GITHUB_WORKSPACE=str(self.workspace), PYTHONPATH=str(self.workspace),
-                   AH_FORMAT="manifest", AH_CANDIDATE="site-next.json",
+                   AH_COMPARE="false", AH_FORMAT="manifest", AH_CANDIDATE="site-next.json",
                    AH_SNAPSHOT="./inputs/host.json", AH_TARGET="demo-site", AH_GENERATION="7")
         env.update(overrides)
         p = subprocess.run([sys.executable, "-ISB", ROOT / "action_runner.py"], timeout=5,
@@ -45,6 +46,15 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(p.stderr, b"")
         outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
         path = Path(outputs.pop("report-path"))
+        self.comparison = None
+        if env["AH_COMPARE"] == "true" and env["AH_FORMAT"] in ("manifest", "compose", "quadlet"):
+            extra = Path(outputs.pop("comparison-path"))
+            self.assertNotEqual(extra, path)
+            self.assertEqual(extra.parent, self.base)
+            self.assertEqual(stat.S_IMODE(extra.stat().st_mode), 0o600)
+            self.assertNotIn(b"private-value", extra.read_bytes())
+            self.assertEqual(json.loads(extra.read_bytes())["overlap"], json.loads(path.read_bytes()))
+            self.comparison = extra
         self.assertEqual(outputs, {"status": status, "exit-code": str(code)})
         self.assertEqual(path.parent, self.base)
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -62,6 +72,56 @@ class ActionTests(unittest.TestCase):
                                            "--generation", "7"])
             self.assertEqual(path.read_bytes(), cli)
         self.invoke(1, AH_GENERATION="6")
+
+    def test_comparison_parity(self):
+        for fmt, file in (("manifest", "site-next.json"), ("compose", "compose.json"),
+                          ("quadlet", "demo-site.container")):
+            self.invoke(0, AH_COMPARE="true", AH_FORMAT=fmt, AH_CANDIDATE=file)
+            cli = subprocess.check_output([sys.executable, "-ESBs", ROOT / "preflight.py",
+                                           "compare-strategies", self.host, self.workspace / file,
+                                           "--target", "demo-site", "--generation", "7", "--format", fmt])
+            self.assertEqual(self.comparison.read_bytes(), cli)
+
+    def test_comparison_refusals(self):
+        for budget, expected in ((300, "fits"), (200, "refused")):
+            doc = json.loads(self.host.read_bytes())
+            doc["capacity"]["memoryMiB"] = budget
+            self.host.write_text(json.dumps(doc))
+            self.invoke(1, AH_COMPARE="true")
+            self.assertEqual(json.loads(self.comparison.read_bytes())["stopFirst"]["status"], expected)
+        self.invoke(1, AH_COMPARE="true", AH_GENERATION="6")
+        self.assertIsNone(json.loads(self.comparison.read_bytes())["stopFirst"])
+        self.invoke(2, AH_COMPARE="true", AH_TARGET="private-value!")
+        self.assertIsNone(json.loads(self.comparison.read_bytes())["stopFirst"])
+
+    def test_comparison_options(self):
+        for value in ("", "1", "True", "false ", "private-value"):
+            self.invoke(2, AH_COMPARE=value)
+        self.invoke(2, AH_COMPARE="true", AH_FORMAT="private-value")
+
+    def test_second_write_failure(self):
+        import action_runner
+
+        output = self.base / "out"
+        env = dict(GITHUB_OUTPUT=str(output), RUNNER_TEMP=str(self.base), AH_COMPARE="true",
+                   GITHUB_WORKSPACE=str(self.workspace), AH_FORMAT="manifest",
+                   AH_CANDIDATE="site-next.json", AH_SNAPSHOT="inputs/host.json",
+                   AH_TARGET="demo-site", AH_GENERATION="7")
+        dump = json.dump
+
+        def fail_comparison(data, stream, **kwargs):
+            if data.get("kind") == "strategy-comparison":
+                stream.write("{")
+                raise OSError
+            dump(data, stream, **kwargs)
+
+        with patch.dict(os.environ, env), patch("action_runner.json.dump", fail_comparison), \
+                patch("action_runner.workspace_read", wraps=action_runner.workspace_read) as read:
+            with self.assertRaises(OSError):
+                action_runner.main()
+            self.assertEqual(read.call_count, 2)
+        self.assertFalse(output.exists())
+        self.assertEqual(list(self.base.glob("anchorholt-*.json")), [])
 
     def test_budget_and_unique_reports(self):
         doc = json.loads(self.host.read_bytes())
@@ -92,6 +152,19 @@ class ActionTests(unittest.TestCase):
         (self.workspace / literal).write_bytes((EXAMPLES / "site-next.json").read_bytes())
         self.invoke(0, AH_CANDIDATE=literal)
 
+    def test_output_flush_failure(self):
+        # Linux /dev/full opens successfully but rejects the buffered write on close.
+        env = dict(os.environ, GITHUB_OUTPUT="/dev/full", RUNNER_TEMP=str(self.base),
+                   GITHUB_WORKSPACE=str(self.workspace), AH_FORMAT="manifest", AH_COMPARE="true",
+                   AH_CANDIDATE="site-next.json", AH_SNAPSHOT="inputs/host.json",
+                   AH_TARGET="demo-site", AH_GENERATION="7")
+        result = subprocess.run([sys.executable, "-ISB", ROOT / "action_runner.py"], env=env,
+                                cwd=self.workspace, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, b"")
+        self.assertIn(b"could not write", result.stderr)
+        self.assertEqual(list(self.base.glob("anchorholt-*.json")), [])
+
     def test_missing_output_file_fails_closed(self):
         env = dict(os.environ, GITHUB_OUTPUT=str(self.workspace), RUNNER_TEMP=str(self.base),
                    GITHUB_WORKSPACE=str(self.workspace), AH_FORMAT="manifest",
@@ -102,3 +175,4 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(p.returncode, 2)
         self.assertNotIn(b"Traceback", p.stderr)
         self.assertNotIn(b"fits", p.stdout)
+        self.assertEqual(list(self.base.glob("anchorholt-*.json")), [])
