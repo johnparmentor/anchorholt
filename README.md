@@ -4,6 +4,30 @@
 
 Anchorholt is an offline preflight check for single-host container updates. It reads declared limits, accounts for every neighboring workload and reports how much CPU, memory, task capacity and scratch space the rollout needs. It runs with Python 3.12+ and the standard library. No cluster, container daemon, credentials or live host access are needed for the check.
 
+## How it works
+
+```mermaid
+flowchart LR
+    H[Host snapshot] --> P[Offline planner]
+    M[Manifest / Compose / Quadlet] --> A[Candidate adapter]
+    A --> P
+    P --> R[Overlap decision and JSON report]
+    P --> C[Optional stop-first comparison]
+    R --> G[CLI exit or Action result]
+    R -.-> S[Optional status summary]
+    C -.-> S
+```
+
+The snapshot includes neighbors and a usable budget after host reserves. The candidate replaces one workload. Your deployment tooling decides what to do with the result.
+
+| I want to… | Start here |
+| --- | --- |
+| Check an existing service | [Compose](docs/compose.md) or [Quadlet](docs/quadlet.md) |
+| Explain a capacity refusal | [Strategy comparison](docs/strategies.md) |
+| Add a pull request check | [GitHub Action](docs/github-action.md) |
+| Test recovery on a disposable host | [Single-host rehearsal](docs/single-host.md) |
+| Improve Anchorholt | [Contributing](CONTRIBUTING.md) and [roadmap](ROADMAP.md) |
+
 ## Try an update
 
 From a trusted checkout, run the following with `python` or `python3`.
@@ -28,7 +52,7 @@ Even though the final state fits, Anchorholt refuses the update before any servi
 python -ESBs preflight.py compare-strategies examples/host.json examples/site-next.json --target demo-site --generation 7 --table
 ```
 
-At 300 MiB, stopping the old site first brings the peak down to 256 MiB and interrupts the site. The command still exits 1 because overlap needs 384 MiB. Omit `--table` for the [comparison report](schemas/comparison-v1.json). See [strategy comparisons](docs/strategies.md) for Compose, Quadlet and automation.
+The supplied 512 MiB budget fits both strategies and returns exit 0. To reproduce a refusal, use a copy of the snapshot with `capacity.memoryMiB` set to 300. At 300 MiB, stopping the old site first brings the peak down to 256 MiB and interrupts the site. The command still exits 1 because overlap needs 384 MiB. Omit `--table` for the [comparison report](schemas/comparison-v1.json). See [strategy comparisons](docs/strategies.md) for Compose, Quadlet and automation.
 
 ## Check a Docker Compose service
 
@@ -52,11 +76,11 @@ Read the [Quadlet guide](docs/quadlet.md) for the supported subset and a generat
 
 ## Use the GitHub Action
 
-Run the same offline check on a Linux runner with Python 3.12+. The [consumer guide](docs/github-action.md) covers manifest, Compose and Quadlet inputs, step failure behavior and private report handling. Set `compare-strategies: 'true'` to get a separate private comparison without changing the overlap decision. Pin the Action to a reviewed commit from a [release](https://github.com/johnparmentor/anchorholt/releases).
+Run the same offline check on a Linux runner with Python 3.12+. The [consumer guide](docs/github-action.md) covers manifest, Compose and Quadlet inputs, step failure behavior and private report handling. Set `compare-strategies: 'true'` to get a separate private comparison without changing the overlap decision. Use `summary: 'true'` for a status-only workflow summary visible to run readers. Pin the Action to a reviewed commit from a [release](https://github.com/johnparmentor/anchorholt/releases).
 
 ## Run without a checkout
 
-Build a single Python zip application from a trusted commit. From the repository root, run the following commands. The first reads only the six listed files from the committed revision. The second uses the same example as above.
+Build a single Python zip application from a trusted commit. From the repository root, run the following commands. The first reads only the seven listed files from the committed revision. The second uses the same example as above.
 
 ```sh
 git archive --format=zip -0 -o anchorholt.pyz HEAD -- __main__.py preflight.py contract.py planner.py schemas/report-v1.json schemas/comparison-v1.json LICENSE
