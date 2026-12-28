@@ -52,7 +52,7 @@ Read the [Quadlet guide](docs/quadlet.md) for the supported subset and a generat
 
 ## Use the GitHub Action
 
-Run the same offline check on a Linux runner with Python 3.12+. The [consumer guide](docs/github-action.md) covers manifest, Compose and Quadlet inputs, step failure behavior and private report handling. Pin the Action to a reviewed commit from a [release](https://github.com/johnparmentor/anchorholt/releases).
+Run the same offline check on a Linux runner with Python 3.12+. The [consumer guide](docs/github-action.md) covers manifest, Compose and Quadlet inputs, step failure behavior and private report handling. Set `compare-strategies: 'true'` to get a separate private comparison without changing the overlap decision. Pin the Action to a reviewed commit from a [release](https://github.com/johnparmentor/anchorholt/releases).
 
 ## Run without a checkout
 

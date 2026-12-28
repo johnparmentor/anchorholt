@@ -17,6 +17,9 @@ inputs:
   format:
     description: Candidate format (manifest, compose or quadlet).
     default: manifest
+  compare-strategies:
+    description: Write an additional strategy comparison without changing the overlap decision.
+    default: 'false'
 outputs:
   status:
     description: Capacity decision (fits, refused or invalid).
@@ -27,6 +30,9 @@ outputs:
   report-path:
     description: Absolute path to the private v1 JSON report in runner temp for this job.
     value: ${{ steps.check.outputs.report-path }}
+  comparison-path:
+    description: Private comparison JSON path for this job when requested with a supported format.
+    value: ${{ steps.check.outputs.comparison-path }}
 runs:
   using: composite
   steps:
@@ -37,5 +43,6 @@ runs:
         AH_CANDIDATE: ${{ inputs.candidate }}
         AH_TARGET: ${{ inputs.target }}
         AH_GENERATION: ${{ inputs.generation }}
+        AH_COMPARE: ${{ inputs.compare-strategies }}
         AH_FORMAT: ${{ inputs.format }}
       run: python3 -ISB "$GITHUB_ACTION_PATH/action_runner.py"

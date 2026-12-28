@@ -38,4 +38,4 @@ Omit `--table` for JSON. Resolve the [comparison schema](../schemas/comparison-v
 | 1 | Overlap was refused. Even if stop-first fits, the exit remains 1. A failed precondition such as a stale generation prevents comparison. |
 | 2 | Invalid input or command syntax. Syntax errors have no JSON report. |
 
-No strategy is selected automatically. The GitHub Action continues to run the existing overlap check.
+No strategy is selected automatically. The [GitHub Action](github-action.md#compare-strategies) can produce the same comparison alongside its overlap check.

@@ -39,6 +39,7 @@ jobs:
       - id: compose
         uses: ./tool
         with:
+          compare-strategies: 'true'
           format: compose
           snapshot: inputs/host.json
           candidate: inputs/compose.json
@@ -47,6 +48,7 @@ jobs:
       - id: quadlet
         uses: ./tool
         with:
+          compare-strategies: 'true'
           format: quadlet
           snapshot: inputs/host.json
           candidate: inputs/demo-site.container
@@ -56,6 +58,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          compare-strategies: 'true'
           snapshot: inputs/small.json
           candidate: inputs/site-next.json
           target: demo-site
@@ -64,6 +67,7 @@ jobs:
         continue-on-error: true
         uses: ./tool
         with:
+          compare-strategies: 'true'
           snapshot: linked.json
           candidate: '$(touch unexpected)'
           target: demo-site
@@ -90,6 +94,23 @@ jobs:
             report=$(jq -er '.outputs["report-path"]' <<< "${!step}")
             test "$(stat -c %a "$report")" = 600
             jq -e --arg s "$status" '.schemaVersion == 1 and .status == $s' "$report" >/dev/null
+            comparison=$(jq -r '.outputs["comparison-path"] // ""' <<< "${!step}")
+            if [[ "$step" == NATIVE ]]; then
+              test -z "$comparison"
+              continue
+            fi
+            test "$(dirname "$comparison")" = "$RUNNER_TEMP"
+            test "$comparison" != "$report"
+            test "$(stat -c %a "$comparison")" = 600
+            jq -e --slurpfile original "$report" '
+              .kind == "strategy-comparison" and .schemaVersion == 1 and .overlap == $original[0]
+            ' "$comparison" >/dev/null
+            if [[ "$step" == INVALID ]]; then
+              jq -e 'has("stopFirst") and .stopFirst == null' "$comparison" >/dev/null
+              continue
+            fi
+            jq -e '.stopFirst | .status == "fits" and .requiresInterruption == true
+              and .peak.memoryMiB == 256 and .peakSavings.memoryMiB == 128' "$comparison" >/dev/null
             if [[ "$step" == REFUSED ]]; then
               jq -e '.shortfall == {"memoryMiB":84}' "$report" >/dev/null
             fi

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Linux GitHub Actions entry point. Never import code from the consumer checkout."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -10,8 +11,6 @@ from types import SimpleNamespace
 
 sys.path.append(str(Path(__file__).resolve().parent))
 import preflight
-
-COMMANDS = {"manifest": "check-update", "compose": "check-compose", "quadlet": "check-quadlet"}
 
 
 def workspace_read(name, limit):
@@ -42,12 +41,23 @@ def workspace_read(name, limit):
 def evaluate():
     env = os.environ
     try:
-        args = SimpleNamespace(command=COMMANDS[env["AH_FORMAT"]], target=env["AH_TARGET"],
+        if env.get("AH_COMPARE", "false") not in ("true", "false"):
+            raise ValueError
+        args = SimpleNamespace(command=preflight.FORMATS[env["AH_FORMAT"]], target=env["AH_TARGET"],
                                generation=env["AH_GENERATION"], snapshot=env["AH_SNAPSHOT"],
                                candidate=env["AH_CANDIDATE"])
         return preflight.check(args, reader=workspace_read)
     except (KeyError, ValueError, OSError, RecursionError):
         return 2, dict(status="invalid", reason="check snapshot, candidate and generation")
+
+
+def write_report(directory, data, cleanup):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="anchorholt-",
+                                     suffix=".json", dir=directory, delete=False) as report:
+        cleanup.callback(Path(report.name).unlink, missing_ok=True)
+        json.dump(data, report, sort_keys=True, separators=(",", ":"))
+        report.write("\n")
+        return report.name
 
 
 def main():
@@ -58,12 +68,20 @@ def main():
     directory = os.environ["RUNNER_TEMP"]
     if not os.path.isabs(directory) or any(ord(c) < 32 for c in directory):
         raise ValueError
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="anchorholt-",
-                                     suffix=".json", dir=directory, delete=False) as report:
-        json.dump(dict(schemaVersion=1, **result), report, sort_keys=True, separators=(",", ":"))
-        report.write("\n")
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"status={result['status']}\nexit-code={code}\nreport-path={report.name}\n")
+    overlap = dict(schemaVersion=1, **result)
+    fmt = os.environ.get("AH_FORMAT")
+    with ExitStack() as cleanup:
+        path = write_report(directory, overlap, cleanup)
+        outputs = f"report-path={path}\n"
+        if os.environ.get("AH_COMPARE") == "true" and fmt in preflight.FORMATS:
+            comparison = preflight.compare_strategies(overlap, fmt)
+            extra = write_report(directory, comparison, cleanup)
+            outputs += f"comparison-path={extra}\n"
+        # Publish the decision last. A failed step can still expose partial outputs.
+        outputs += f"exit-code={code}\nstatus={result['status']}\n"
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(outputs)
+        cleanup.pop_all()
     print(f"Anchorholt: {result['status']} (exit {code}).")
     return code
 
