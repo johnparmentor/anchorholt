@@ -42,6 +42,10 @@ python3 -ESBs preflight.py check-quadlet examples/host.json examples/demo-site.c
 
 Read the [Quadlet guide](docs/quadlet.md) for the supported subset and a generator dry run. Anchorholt does not resolve drop-ins or prove that two container names, ports or mounts can coexist.
 
+## Use the GitHub Action
+
+Run the same offline check on a Linux runner with Python 3.12+. The [consumer guide](docs/github-action.md) covers manifest, Compose and Quadlet inputs, step failure behavior and private report handling. Pin the Action to a reviewed commit from a [release](https://github.com/johnparmentor/anchorholt/releases).
+
 ## Run without a checkout
 
 Build a single Python zip application from a trusted commit. From the repository root, run the following commands. The first reads only the six listed files from the committed revision. The second uses the same example as above.
@@ -126,6 +130,10 @@ The test uses Docker Buildx, cgroup v2, curl and private Unix sockets. It publis
 - Stabilize the CLI, report schema and refusal cases with reproducible examples.
 - Document an end-to-end single-host deployment using existing tools for image checks and service management.
 - Demonstrate an independent update and recovery of one application on ARM64 while its neighbor stays available. Publish a synthetic reproduction and document the limits of the result.
+
+## Releases
+
+Follow the [release procedure](docs/releases.md) for CI evidence, version tags and immutable publication.
 
 ## License
 

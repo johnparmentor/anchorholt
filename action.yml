@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Anchorholt deployment preflight
+description: Check declared single-host update capacity offline on Linux with Python 3.12+.
+inputs:
+  snapshot:
+    description: Workspace-relative path to the current host snapshot.
+    required: true
+  candidate:
+    description: Workspace-relative path to the proposed workload.
+    required: true
+  target:
+    description: Existing workload name in the snapshot.
+    required: true
+  generation:
+    description: Expected positive revision number.
+    required: true
+  format:
+    description: Candidate format (manifest, compose or quadlet).
+    default: manifest
+outputs:
+  status:
+    description: Capacity decision (fits, refused or invalid).
+    value: ${{ steps.check.outputs.status }}
+  exit-code:
+    description: CLI result (0 fits, 1 refused, 2 invalid).
+    value: ${{ steps.check.outputs.exit-code }}
+  report-path:
+    description: Absolute path to the private v1 JSON report in runner temp for this job.
+    value: ${{ steps.check.outputs.report-path }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        AH_SNAPSHOT: ${{ inputs.snapshot }}
+        AH_CANDIDATE: ${{ inputs.candidate }}
+        AH_TARGET: ${{ inputs.target }}
+        AH_GENERATION: ${{ inputs.generation }}
+        AH_FORMAT: ${{ inputs.format }}
+      run: python3 -ISB "$GITHUB_ACTION_PATH/action_runner.py"
