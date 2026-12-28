@@ -1,0 +1,18 @@
+[Unit]
+Description=Example single-host service
+
+[Container]
+Image=registry.example.org/demo/site@sha256:1234123412341234123412341234123412341234123412341234123412341234
+ContainerName=demo-site
+Pull=never
+Network=none
+ReadOnly=true
+ReadOnlyTmpfs=false
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=16
+Tmpfs=/tmp:rw,nosuid,nodev,noexec,size=16m
+PodmanArgs=--cpus=0.25 --memory=128m --no-hosts
+
+[Service]
+Restart=on-failure

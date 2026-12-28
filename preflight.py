@@ -136,13 +136,120 @@ def compose_manifest(raw, target):
         raise ComposeError("expected an integer PID limit")
     limits = dict(cpuMillis=millicpus(cpu), memoryMiB=whole_mib(memory),
                   pids=pids, scratchMiB=compose_scratch(service))
-    manifest = dict(schemaVersion=1, name=target, image=service.get("image"), resources=limits)
+    return adapted_manifest(target, service.get("image"), limits, ComposeError)
+
+
+def adapted_manifest(target, image, limits, error):
+    manifest = dict(schemaVersion=1, name=target, image=image, resources=limits)
     result = json.dumps(manifest, separators=(",", ":")).encode("ascii")
     try:
         contract.validate(result)
     except contract.ManifestError:
-        raise ComposeError("check the pinned image and v1 resource ranges") from None
+        raise error("check the pinned image and v1 resource ranges") from None
     return result
+
+
+class QuadletError(ValueError):
+    """Never echo unit text or file paths in a diagnostic."""
+
+
+# Only literal declarations. No interpolation, includes, or unit merging.
+QUADLET_KEYS = {
+    "Unit": {"Description", "StartLimitIntervalSec", "StartLimitBurst", "After"},
+    "Container": {"Image", "ContainerName", "PidsLimit", "Tmpfs", "PodmanArgs",
+                  "Pull", "Network", "ReadOnly", "ReadOnlyTmpfs", "DropCapability",
+                  "NoNewPrivileges", "UserNS", "User", "Group", "Environment", "Volume"},
+    "Service": {"Restart", "RestartSec", "RuntimeDirectory", "RuntimeDirectoryMode",
+                "TimeoutStartSec", "TimeoutStopSec"},
+    "Install": {"WantedBy"},
+}
+
+
+def quadlet_fields(raw):
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\ufeff]", text):
+        raise QuadletError("unsupported control character or encoding")
+    sections = {}
+    section = None
+    volumes = set()
+    for line in text.split("\n"):
+        line = line.strip(" \t")
+        if line.endswith("\\"):
+            raise QuadletError("line continuations are unsupported")
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1]
+            if section not in QUADLET_KEYS or section in sections:
+                raise QuadletError("unsupported or repeated section")
+            sections[section] = {}
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(" \t"), value.strip(" \t")
+        if not value or key not in QUADLET_KEYS.get(section, ()):
+            raise QuadletError("unsupported or empty Quadlet directive")
+        if key == "Volume":
+            # Only explicit bind paths. Never follow or resolve the source.
+            mount = re.fullmatch(r"(?:%[th])?(?:/[a-zA-Z0-9_.-]+)+:(/[a-zA-Z0-9_-]+):(ro|rw)", value)
+            if not mount or mount[1] == "/tmp" or mount[1] in volumes:
+                raise QuadletError("unsupported or conflicting bind mount")
+            volumes.add(mount[1])
+            continue
+        if key in sections[section] or any(c in value for c in "\\%$\"'"):
+            raise QuadletError("duplicate or nonliteral Quadlet directive")
+        sections[section][key] = value
+    fields = sections.get("Container", {})
+    if not {"Image", "PidsLimit", "Tmpfs", "PodmanArgs"} <= fields.keys():
+        raise QuadletError("expected Image, PidsLimit, Tmpfs and PodmanArgs")
+    return fields
+
+
+def quadlet_mib(value):
+    match = re.fullmatch(r"([1-9][0-9]{0,5})[mM]", value)
+    if not match:
+        raise QuadletError("expected an integer size with m suffix")
+    return int(match[1])
+
+
+def quadlet_scratch(value):
+    target, _, options = value.partition(":")
+    parts = options.split(",")
+    sizes = [p[5:] for p in parts if p.startswith("size=")]
+    if (target != "/tmp" or len(sizes) != 1 or len(set(parts)) != len(parts)
+            or not set(parts) <= {"rw", "nosuid", "nodev", "noexec", "size=" + sizes[0]}):
+        raise QuadletError("expected one writable /tmp tmpfs with an explicit size")
+    return quadlet_mib(sizes[0])
+
+
+def quadlet_manifest(raw, target):
+    fields = quadlet_fields(raw)
+    if fields.get("ReadOnly", "false") not in {"true", "false"}:
+        raise QuadletError("expected a literal ReadOnly boolean")
+    if fields.get("ReadOnlyTmpfs", "false") != "false" or (
+            fields.get("ReadOnly") == "true" and "ReadOnlyTmpfs" not in fields):
+        raise QuadletError("disable implicit mounts with ReadOnlyTmpfs=false")
+    if fields.get("Network", "none") not in {"none", "bridge", "host", "private", "pasta", "slirp4netns"}:
+        raise QuadletError("unsupported network or unit dependency")
+    if fields.get("ContainerName", target) != target:
+        raise QuadletError("explicit ContainerName must match the target")
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", fields["PidsLimit"]):
+        raise QuadletError("expected a positive integer PidsLimit")
+    flags = {}
+    for token in re.split(r"[ \t]+", fields["PodmanArgs"]):
+        name, _, value = token.partition("=")
+        if name in flags or (name not in {"--cpus", "--memory"} and token != "--no-hosts"):
+            raise QuadletError("unsupported or duplicate PodmanArgs option")
+        flags[name] = value
+    try:
+        cpu = millicpus(flags.get("--cpus"))
+    except ComposeError:
+        raise QuadletError("expected --cpus in exact thousandths") from None
+    limits = dict(cpuMillis=cpu, memoryMiB=quadlet_mib(flags.get("--memory", "")),
+                  pids=int(fields["PidsLimit"]), scratchMiB=quadlet_scratch(fields["Tmpfs"]))
+    return adapted_manifest(target, fields["Image"], limits, QuadletError)
+
+
+ADAPTERS = {"check-compose": compose_manifest, "check-quadlet": quadlet_manifest}
 
 
 def check(args):
@@ -152,9 +259,9 @@ def check(args):
         raise ValueError
     snapshot = read(args.snapshot, MAX_SNAPSHOT_BYTES)
     current, capacity = parse_snapshot(snapshot)
-    compose = args.command == "check-compose"
-    candidate = read(args.candidate, MAX_SNAPSHOT_BYTES if compose else MAX_MANIFEST_BYTES)
-    proposed = compose_manifest(candidate, args.target) if compose else candidate
+    adapter = ADAPTERS.get(args.command)
+    candidate = read(args.candidate, MAX_SNAPSHOT_BYTES if adapter else MAX_MANIFEST_BYTES)
+    proposed = adapter(candidate, args.target) if adapter else candidate
     inputs = dict(snapshotSha256=hashlib.sha256(snapshot).hexdigest(),
                   candidateSha256=hashlib.sha256(candidate).hexdigest(),
                   target=args.target, expectedGeneration=int(args.generation))
@@ -172,7 +279,7 @@ def check(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("command", choices=["check-update", "check-compose"])
+    parser.add_argument("command", choices=["check-update", *ADAPTERS])
     parser.add_argument("snapshot")
     parser.add_argument("candidate")
     parser.add_argument("--target", required=True)
@@ -181,7 +288,7 @@ def main():
     try:
         code, result = check(args)
     except (ValueError, OSError, RecursionError) as exc:
-        if isinstance(exc, ComposeError):
+        if isinstance(exc, (ComposeError, QuadletError)):
             print(str(exc), file=sys.stderr)
         code, result = 2, dict(status="invalid", reason="check snapshot, candidate and generation")
     print(json.dumps(dict(schemaVersion=1, **result), sort_keys=True, separators=(",", ":")))

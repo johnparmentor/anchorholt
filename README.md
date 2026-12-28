@@ -32,6 +32,16 @@ python3 -ESBs preflight.py check-compose examples/host.json examples/compose.jso
 
 See the [Compose guide](docs/compose.md) for the YAML, rendering instructions, supported limits and safety boundaries. Only a single-service capacity check is supported. Keep rendered files private because Compose can resolve secrets.
 
+## Check a Podman Quadlet service
+
+Use a single, self-contained `.container` file directly. The same host snapshot and overlap calculation apply. No Podman installation or connection to the host is required.
+
+```sh
+python3 -ESBs preflight.py check-quadlet examples/host.json examples/demo-site.container --target demo-site --generation 7
+```
+
+Read the [Quadlet guide](docs/quadlet.md) for the supported subset and a generator dry run. Anchorholt does not resolve drop-ins or prove that two container names, ports or mounts can coexist.
+
 ## Run without a checkout
 
 Build a single Python zip application from a trusted commit. From the repository root, run the following commands. The first reads only the six listed files from the committed revision. The second uses the same example as above.
@@ -59,7 +69,7 @@ For a capacity decision, `peak` equals `current` plus the full candidate. `stead
 
 ## Match a report to a build
 
-A `fits` or `refused` report includes `target`, `expectedGeneration`, `snapshotSha256` and `candidateSha256`. The two digests cover the exact bytes read from the host snapshot and proposed manifest or rendered Compose JSON. Even a line-ending change produces a different digest. The candidate digest identifies the input file. The `image` reference separately identifies the container image.
+A `fits` or `refused` report includes `target`, `expectedGeneration`, `snapshotSha256` and `candidateSha256`. The two digests cover the exact bytes read from the host snapshot and proposed manifest, rendered Compose JSON or Quadlet file. Even a line-ending change produces a different digest. The candidate digest identifies the input file. The `image` reference separately identifies the container image.
 
 On Linux, compare the report values with the files you intend to use.
 
