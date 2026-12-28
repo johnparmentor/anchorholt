@@ -60,9 +60,14 @@ def _integer(token):
 
 def decode_document(raw: bytes):
     """Decode bounded UTF-8 input with unique keys and integer-only numbers."""
+    return decode_numbers(raw, _not_integer)
+
+
+def decode_numbers(raw, parse_float):
+    """Common strict decoder. Only rendered Compose input permits decimal tokens."""
     try:
         return json.loads(raw.decode("utf-8"), object_pairs_hook=_object, parse_int=_integer,
-                         parse_float=_not_integer, parse_constant=_not_integer)
+                         parse_float=parse_float, parse_constant=_not_integer)
     except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
         raise ManifestError("invalid UTF-8 JSON") from None
 

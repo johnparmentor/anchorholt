@@ -1,0 +1,39 @@
+{
+  "name": "example",
+  "networks": {
+    "default": {
+      "name": "example_default",
+      "ipam": {}
+    }
+  },
+  "services": {
+    "demo-site": {
+      "deploy": {
+        "replicas": 1,
+        "resources": {
+          "limits": {
+            "cpus": 0.25,
+            "memory": "134217728",
+            "pids": 16
+          }
+        },
+        "placement": {}
+      },
+      "command": null,
+      "entrypoint": null,
+      "image": "registry.example.org/demo/site@sha256:1234123412341234123412341234123412341234123412341234123412341234",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "tmpfs": {
+            "size": "16777216"
+          }
+        }
+      ]
+    }
+  }
+}

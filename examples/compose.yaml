@@ -1,0 +1,12 @@
+name: example
+services:
+  demo-site:
+    image: registry.example.org/demo/site@sha256:1234123412341234123412341234123412341234123412341234123412341234
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 16
+    volumes:
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 16m
